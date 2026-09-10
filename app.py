@@ -1,6 +1,7 @@
 """ut_download — 유튜브 다운로더 GUI. Made by Daru."""
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import webbrowser
@@ -43,13 +44,13 @@ except Exception:
 from downloader import (
     SearchWorker, LoadMoreWorker, FetchInfoWorker, DownloadWorker,
     ThumbnailWorker, SuggestWorker, AudioDownloadWorker,
-    UpdateCheckWorker,
+    UpdateCheckWorker, UpdateDownloadWorker,
 )
 from icons import player_icon, download_icon, folder_icon
 from theme import build_qss
 from icons import ensure_checkbox_icons
 
-__version__ = "1.4.10"
+__version__ = "1.4.11"
 APP_TITLE = f"유튜브 다운로더 by Daru  v{__version__}"
 DEFAULT_DEST = str(Path.home() / "Downloads")
 
@@ -642,6 +643,7 @@ class MainWindow(QMainWindow):
         self._load_more_worker = None
         self._audio_worker = None
         self._update_check_worker = None
+        self._update_dl_worker = None
 
         # paginated search state
         self._search_obj = None
@@ -1146,7 +1148,8 @@ class MainWindow(QMainWindow):
         # no_update / error left unconnected — silence on the happy path.
         self._update_check_worker.start()
 
-    def _on_update_available(self, tag: str, html_url: str):
+    def _on_update_available(self, tag: str, html_url: str,
+                             asset_url: str, asset_size: int):
         bar = InfoBar.success(
             title=f"새 버전 v{tag} 사용 가능",
             content=f"현재 v{__version__} → v{tag}",
@@ -1156,9 +1159,86 @@ class MainWindow(QMainWindow):
             duration=-1,                  # sticky until user dismisses
             parent=self,
         )
+        # In-app update only makes sense for the packaged exe — a source
+        # checkout updates via git, and sys.executable would be python.exe.
+        if asset_url and getattr(sys, 'frozen', False):
+            auto_btn = PrimaryPushButton("자동 업데이트")
+            auto_btn.clicked.connect(
+                lambda: self._start_self_update(bar, tag, asset_url, asset_size))
+            bar.addWidget(auto_btn)
         btn = PushButton("GitHub에서 받기")
         btn.clicked.connect(lambda: webbrowser.open(html_url))
         bar.addWidget(btn)
+
+    # --------------------------------------------------- in-app self-update
+    def _start_self_update(self, bar, tag: str, asset_url: str, asset_size: int):
+        if self._update_dl_worker and self._update_dl_worker.isRunning():
+            return
+        bar.close()
+        self._upd_bar = InfoBar.info(
+            title=f"v{tag} 다운로드 중",
+            content="완료되면 앱이 자동으로 재시작됩니다",
+            orient=Qt.Horizontal,
+            isClosable=False,
+            position=InfoBarPosition.TOP_RIGHT,
+            duration=-1,
+            parent=self,
+        )
+        self._upd_pbar = ProgressBar()
+        self._upd_pbar.setFixedWidth(160)
+        self._upd_bar.addWidget(self._upd_pbar)
+
+        # Same directory as the exe → same volume, so the updater's move is
+        # a rename, not a copy.
+        new_path = sys.executable + '.new'
+        self._update_dl_worker = UpdateDownloadWorker(asset_url, new_path,
+                                                      asset_size)
+        self._update_dl_worker.progress.connect(self._upd_pbar.setValue)
+        self._update_dl_worker.finished_ok.connect(self._apply_self_update)
+        self._update_dl_worker.error.connect(self._on_self_update_error)
+        self._update_dl_worker.start()
+
+    def _on_self_update_error(self, msg: str):
+        try:
+            self._upd_bar.close()
+        except Exception:
+            pass
+        self._toast_warn("업데이트 실패", f"다운로드 오류: {msg}")
+
+    def _apply_self_update(self, new_path: str):
+        """Hand off to a detached batch script: wait for this process to
+        exit, swap the exe in place, relaunch it, delete itself. A running
+        exe can't be overwritten on Windows, hence the external helper."""
+        target = sys.executable
+        pid = os.getpid()
+        bat = os.path.join(tempfile.gettempdir(), f"ut_updater_{pid}.bat")
+        script = (
+            "@echo off\n"
+            "setlocal enabledelayedexpansion\n"
+            "set /a tries=0\n"
+            ":wait\n"
+            f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul\n'
+            "if not errorlevel 1 (\n"
+            "    set /a tries+=1\n"
+            "    if !tries! geq 60 exit /b\n"
+            "    timeout /t 1 /nobreak >nul\n"
+            "    goto wait\n"
+            ")\n"
+            f'move /y "{new_path}" "{target}"\n'
+            f'start "" "{target}"\n'
+            'del "%~f0"\n'
+        )
+        try:
+            # cmd reads batch files in the ANSI/OEM codepage, not UTF-8 —
+            # 'mbcs' keeps non-ASCII install paths intact on that codepage.
+            with open(bat, 'w', encoding='mbcs') as f:
+                f.write(script)
+            subprocess.Popen(['cmd', '/c', bat],
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        except Exception as e:
+            self._on_self_update_error(f"{type(e).__name__}: {e}")
+            return
+        self.close()
 
     def _update_format(self):
         video = self.fmt_video.isChecked()
@@ -2052,6 +2132,7 @@ class MainWindow(QMainWindow):
         for w in [self._search_worker, self._fetch_worker, self._download_worker,
                   self._suggest_worker, self._load_more_worker,
                   self._audio_worker, self._update_check_worker,
+                  self._update_dl_worker,
                   *self._thumb_workers]:
             if w and w.isRunning():
                 if hasattr(w, 'cancel'):

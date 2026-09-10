@@ -4,6 +4,64 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v1.4.11 — 2026-09-10
+
+### Fixed
+- **Every resolution came out 360p on some videos.** v1.4.10's HTTP 403
+  fallback re-extracted with `android` first, and YouTube's SABR-only
+  streaming experiment has since stripped that client's DASH URLs —
+  it now serves nothing but itag 18 (360p combined). The retry
+  therefore *succeeded* at 360p and silently discarded the 4K/1440p/
+  1080p request, with no error shown. The 403 retry now runs over
+  `_YT_RETRY_CLIENTS` (`android_vr`, `tv`, `web_safari`, `mweb`) —
+  only clients that still publish the full resolution ladder.
+- **Retry loop no longer masks the real failure.** The first error is
+  kept and re-raised if every client fails, so a blocked fallback
+  reporting `Requested format is not available` can't hide the
+  original 403. A non-403 first failure still aborts immediately
+  instead of burning through the whole client list.
+- **Dead player clients removed from extraction.** `ios` needs a GVS
+  PO token and returns storyboards only; `tv_embedded` no longer
+  exists in yt-dlp and merely logged `unsupported client`. Both cost a
+  wasted round-trip per download. `_YT_PLAYER_CLIENTS` is now
+  `default, tv, mweb, web_embedded, android`, with the 360p-only
+  `android` kept last as a Music-Premium / DRM-lock last resort.
+
+### Added
+- **In-app self-update.** `UpdateCheckWorker` now also reports the
+  release's `.exe` asset URL and size, and the update `InfoBar` grows a
+  `자동 업데이트` button (packaged exe only — a source checkout updates
+  via git). New `UpdateDownloadWorker` streams the asset to
+  `<exe>.new` next to the running exe with a progress bar and a
+  size check, then a detached batch script waits for the process to
+  exit (60 s cap), `move /y`s the new exe into place, relaunches it,
+  and deletes itself — Windows can't overwrite a running exe in place.
+- **Quality-downgrade warning.** If the delivered stream is below the
+  requested resolution, the log now says so
+  (`⚠ 요청한 2160p 대신 360p로 받았습니다`) instead of leaving an
+  unexplained small file.
+
+## v1.4.10 — 2026-07-27
+
+### Added
+- **403 retry via fallback player clients.** YouTube sometimes 403s one
+  player client's media URLs (URL expiry, unsolved JS challenge,
+  datacenter flagging) while another client's still work. Since the URLs
+  come from extraction, a plain retry can't help — `_ydl_download` now
+  re-extracts with a single specific client to mint fresh URLs. (The
+  client list chosen here regressed quality; see v1.4.11.)
+
+## v1.4.9 — 2026-07-27
+
+### Added
+- **1440p and 2160p (4K) resolution options.** YouTube publishes
+  anything above 1080p as VP9/AV1 in WebM only — H.264/mp4 stops at
+  1080p — so the old mp4-first format preference silently capped
+  `최고 화질` at 1080p. New `_resolution_first()` makes any target above
+  1080p (including `최고 화질`) select by resolution regardless of
+  container, and the result is remuxed into `.mp4` by the bundled
+  ffmpeg (stream copy, no re-encode).
+
 ## v1.4.8 — 2026-04-29
 
 ### Added

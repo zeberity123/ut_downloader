@@ -27,15 +27,27 @@ import yt_dlp
 # during the MP3 transcode regardless of the input container.
 AUDIO_FORMAT = "bestaudio/140/best"
 
-# yt-dlp tries clients in order; the first one that successfully extracts
-# wins, so `default` stays first to keep the common-case fast. The rest
-# are fallbacks for: bot detection (`ios`), age gate (`tv_embedded`), embed
-# restrictions (`web_embedded`), and Music-Premium / DRM-style locks where
-# the `web` client is blocked but `android` still extracts (`android`).
-# Mirrors the role of v1.3's pytubefix client cycle.
+# yt-dlp queries every listed client and pools their formats, so a dead
+# client costs a wasted round-trip and a degraded one can poison the
+# selection. Keep the list to clients that still return something:
+#   `default`      — android_vr + web_safari; the only pair that currently
+#                    publishes the full DASH ladder (up to 2160p).
+#   `tv`, `mweb`, `web_embedded` — age gate / embed restrictions.
+#   `android`      — last resort for Music-Premium / DRM-style locks. It is
+#                    kept LAST because YouTube's SABR-only experiment strips
+#                    its DASH URLs, leaving just itag 18 (360p combined).
+# Dropped: `ios` (needs a GVS PO token — returns storyboards only) and
+# `tv_embedded` (removed from yt-dlp; it only logged "unsupported client").
 _YT_PLAYER_CLIENTS = [
-    'default', 'android', 'ios', 'tv_embedded', 'web_embedded', 'mweb',
+    'default', 'tv', 'mweb', 'web_embedded', 'android',
 ]
+
+# Clients re-tried one at a time after an HTTP 403, in order. Only clients
+# that can still serve the full resolution ladder belong here: `android`
+# and `ios` are deliberately absent, because `android` "succeeds" with the
+# 360p combined stream and would silently downgrade a 4K request (the
+# v1.4.10 bug where every target came out 360p).
+_YT_RETRY_CLIENTS = ('android_vr', 'tv', 'web_safari', 'mweb')
 
 
 def _yt_extractor_args() -> dict:
@@ -242,11 +254,13 @@ def _no_window_kwargs():
 # --------------------------------------------------------------- yt-dlp dl
 def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
                   progress_hook=None, merge_format: str = None,
-                  remux_format: str = None) -> str:
+                  remux_format: str = None, info_out: dict = None) -> str:
     """Run yt-dlp on a single URL, return the saved filepath.
     `outtmpl` should include `%(ext)s` so yt-dlp picks the actual extension.
     `remux_format` remuxes a single-stream download into that container
-    (stream copy, no re-encode; skipped when the ext already matches)."""
+    (stream copy, no re-encode; skipped when the ext already matches).
+    `info_out`, when given, is filled with the resolved info dict so the
+    caller can check what quality actually came down."""
     saved = []
 
     def hook_collect(d):
@@ -282,8 +296,9 @@ def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
     # client's URLs still work. A retry alone won't help — the URLs come
     # from extraction — so re-extract with a single specific client to get
     # fresh URLs. `None` = the normal multi-client extraction.
-    retry_clients = (None, 'android', 'ios', 'tv_embedded')
+    retry_clients = (None,) + _YT_RETRY_CLIENTS
     info = None
+    first_error = None
     for client in retry_clients:
         o = dict(opts)
         if client:
@@ -293,12 +308,23 @@ def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
                 info = ydl.extract_info(url, download=True)
             break
         except yt_dlp.utils.DownloadError as e:
-            if 'HTTP Error 403' in str(e) and client != retry_clients[-1]:
-                continue
-            raise
+            if first_error is None:
+                # The first failure is the one worth reporting; a fallback
+                # client that is simply blocked would mask it otherwise.
+                first_error = e
+                if 'HTTP Error 403' not in str(e):
+                    raise
+            if client == retry_clients[-1]:
+                raise first_error
+            # A blocked fallback client reports "Requested format is not
+            # available" / "Only images are available" instead of 403 —
+            # that is a dead client, not a dead download, so move on.
+            continue
 
     # Most reliable post-merge path is in info['requested_downloads'].
     if info:
+        if info_out is not None:
+            info_out.update(info)
         rd = info.get('requested_downloads')
         if rd and isinstance(rd, list):
             fp = rd[0].get('filepath')
@@ -486,7 +512,8 @@ class UpdateCheckWorker(QThread):
     silent — emit `error` and let the UI ignore it. We don't want a
     transient connectivity issue to nag the user with a toast.
     """
-    update_available = pyqtSignal(str, str)   # tag (no leading 'v'), html_url
+    # tag (no leading 'v'), html_url, exe asset download url ('' if none), size
+    update_available = pyqtSignal(str, str, str, int)
     no_update        = pyqtSignal()
     error            = pyqtSignal(str)
 
@@ -525,15 +552,74 @@ class UpdateCheckWorker(QThread):
 
         latest_tag = (data.get('tag_name') or '').lstrip('v')
         html_url = data.get('html_url') or ''
+        asset_url, asset_size = '', 0
+        for asset in data.get('assets') or []:
+            if (asset.get('name') or '').lower().endswith('.exe'):
+                asset_url = asset.get('browser_download_url') or ''
+                asset_size = int(asset.get('size') or 0)
+                break
         latest = self._parse(latest_tag)
         current = self._parse(self.current_version)
         if latest is None or current is None:
             self.error.emit(f"version parse failed: latest={latest_tag!r}")
             return
         if latest > current:
-            self.update_available.emit(latest_tag, html_url)
+            self.update_available.emit(latest_tag, html_url, asset_url, asset_size)
         else:
             self.no_update.emit()
+
+
+class UpdateDownloadWorker(QThread):
+    """Download a release .exe asset to `dest_path` for the in-app update.
+
+    `dest_path` should sit next to the exe being replaced (same volume →
+    the updater script's `move /y` can't fail across drives). Progress is
+    emitted as integer percent; 100 only fires after a size-verified,
+    fully-written file, so the UI can treat it as 'ready to swap'."""
+    progress    = pyqtSignal(int)
+    finished_ok = pyqtSignal(str)     # dest_path
+    error       = pyqtSignal(str)
+
+    def __init__(self, asset_url: str, dest_path: str, total_size: int = 0):
+        super().__init__()
+        self.asset_url = asset_url
+        self.dest_path = dest_path
+        self.total_size = total_size
+
+    def run(self):
+        import urllib.request
+        try:
+            req = urllib.request.Request(self.asset_url, headers={
+                'User-Agent': 'ut_downloader-update-check',
+                'Accept': 'application/octet-stream',
+            })
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                total = int(resp.headers.get('Content-Length')
+                            or self.total_size or 0)
+                done, last_pct = 0, -1
+                with open(self.dest_path, 'wb') as f:
+                    while True:
+                        chunk = resp.read(256 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        if total:
+                            pct = min(99, done * 100 // total)
+                            if pct != last_pct:
+                                last_pct = pct
+                                self.progress.emit(pct)
+            if total and done < total:
+                raise IOError(f"불완전한 다운로드 ({done}/{total} bytes)")
+            self.progress.emit(100)
+            self.finished_ok.emit(self.dest_path)
+        except Exception as e:
+            try:
+                if os.path.exists(self.dest_path):
+                    os.remove(self.dest_path)
+            except OSError:
+                pass
+            self.error.emit(f"{type(e).__name__}: {e}")
 
 
 class AudioDownloadWorker(QThread):
@@ -818,6 +904,36 @@ class DownloadWorker(QThread):
                 f"best[ext=mp4]{h}/best{h}/best")
 
     @staticmethod
+    def _selected_height(info: dict) -> int:
+        """Height of the video stream yt-dlp actually downloaded."""
+        streams = info.get('requested_formats') or [info]
+        heights = [f.get('height') for f in streams if f.get('height')]
+        return max(heights) if heights else 0
+
+    def _warn_if_downgraded(self, target: str, info: dict) -> None:
+        """Surface a quality downgrade instead of leaving the user with a
+        mysteriously small file. YouTube can block every player client that
+        publishes the DASH ladder, leaving only the 360p combined stream —
+        the download still succeeds, just far below what was asked for."""
+        got = self._selected_height(info)
+        if not got:
+            return
+        m = re.search(r'(\d+)', target)
+        want = int(m.group(1)) if m else 0
+        if target == 'Highest':
+            # Nothing to compare against, but 360p from a "highest" request
+            # always means the good streams were blocked.
+            if got <= 360:
+                self.log.emit(
+                    f"    ⚠ 유튜브가 고화질 스트림을 차단해 {got}p로 받았습니다. "
+                    "잠시 후 다시 시도해 주세요.")
+            return
+        if want and got < want:
+            self.log.emit(
+                f"    ⚠ 요청한 {want}p 대신 {got}p로 받았습니다 "
+                "(해당 화질이 없거나 유튜브가 차단함).")
+
+    @staticmethod
     def _video_only_format(target: str) -> str:
         """Format string for the "video only (no audio)" toggle.
         Combined-stream fallback for locked content where a pure
@@ -884,15 +1000,18 @@ class DownloadWorker(QThread):
             out_path = self._unique_path(dest, base + ' (영상만)', 'mp4')
             tmpl = os.path.join(dest, f"_tmp_v_{batch_index}_{os.getpid()}.%(ext)s")
             self.log.emit("    비디오 다운로드 중…")
+            got_info = {}
             v_path = _ydl_download(
                 item['url'],
                 fmt=self._video_only_format(target),
                 outtmpl=tmpl,
                 ffmpeg_loc=ff_dir,
                 remux_format='mp4',
+                info_out=got_info,
                 progress_hook=self._make_progress_hook("비디오", batch_index,
                                                        dl_max_pct=100),
             )
+            self._warn_if_downgraded(target, got_info)
             try:
                 if os.path.exists(out_path):
                     os.remove(out_path)
@@ -909,11 +1028,13 @@ class DownloadWorker(QThread):
         tmpl = os.path.join(dest, f"_tmp_va_{batch_index}_{os.getpid()}.%(ext)s")
         fmt = self._merged_format(target)
         self.log.emit("    비디오 + 오디오 다운로드 + 병합 중…")
+        got_info = {}
         merged = _ydl_download(
             item['url'], fmt=fmt, outtmpl=tmpl,
-            ffmpeg_loc=ff_dir, merge_format='mp4',
+            ffmpeg_loc=ff_dir, merge_format='mp4', info_out=got_info,
             progress_hook=self._make_progress_hook("비디오", batch_index),
         )
+        self._warn_if_downgraded(target, got_info)
         try:
             if os.path.exists(out_path):
                 os.remove(out_path)

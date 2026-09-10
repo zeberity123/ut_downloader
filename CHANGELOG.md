@@ -4,6 +4,37 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v1.4.12 — 2026-09-10
+
+### Changed
+- **Bundled yt-dlp updated to 2026.08.19** (from 2026.07.04).
+
+### Fixed
+- **The 360p fallback bug would have returned with the yt-dlp update.**
+  v1.4.11 hard-coded `android_vr` as the first post-403 retry client
+  because it was, at the time, the only client still serving the full
+  DASH ladder. Under yt-dlp 2026.08.19 that flipped: `android_vr` is now
+  360p-only and the new `visionos` client carries the ladder. A fixed
+  ranking of player clients rots within weeks, so `_retry_after_403()`
+  no longer trusts one. It probes what the pooled extraction can reach,
+  then probes each candidate client and **skips any that can't match it**,
+  falling back to raising the original 403 rather than handing back a
+  silently downgraded file. Degraded clients can now sit in the candidate
+  list harmlessly — they're only accepted when the video genuinely has
+  nothing better.
+- **1080p and below no longer download as fragmented HLS.** yt-dlp
+  2026.08 began surfacing YouTube's HLS ladder (itags 603-614) next to
+  the progressive DASH one, and its default sort ranks vcodec above
+  protocol — so a VP9 m3u8 stream outranked the AVC1 https stream at the
+  same resolution, turning a 583 MB single-connection 1080p download into
+  an 885 MB fragmented one. `format_sort` now puts `proto` first,
+  restoring https/DASH preference.
+
+### Notes
+- Release asset is now versioned again (`ut_downloader_v1.4.12.exe`) as
+  in v1.4.9 and earlier. The in-app updater matches on the `.exe`
+  extension, so it is unaffected.
+
 ## v1.4.11 — 2026-09-10
 
 ### Fixed

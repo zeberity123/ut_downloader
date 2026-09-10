@@ -42,12 +42,17 @@ _YT_PLAYER_CLIENTS = [
     'default', 'tv', 'mweb', 'web_embedded', 'android',
 ]
 
-# Clients re-tried one at a time after an HTTP 403, in order. Only clients
-# that can still serve the full resolution ladder belong here: `android`
-# and `ios` are deliberately absent, because `android` "succeeds" with the
-# 360p combined stream and would silently downgrade a 4K request (the
-# v1.4.10 bug where every target came out 360p).
-_YT_RETRY_CLIENTS = ('android_vr', 'tv', 'web_safari', 'mweb')
+# Candidate clients for the post-403 retry, tried in this order. Which of
+# them can still serve the full resolution ladder changes constantly —
+# `android_vr` was the ONLY good one under yt-dlp 2026.07 and was down to
+# 360p by 2026.08, when the new `visionos` took over. So this list is not
+# a quality ranking and must not be trusted as one: `_retry_after_403()`
+# probes each candidate and rejects any that can't match what the pooled
+# extraction reached. That guard is what makes it safe to keep degraded
+# clients like `android` in the pool — they're accepted only when the
+# video genuinely has nothing better.
+_YT_RETRY_CLIENTS = ('visionos', 'android_vr', 'tv', 'web_safari',
+                     'mweb', 'android')
 
 
 def _yt_extractor_args() -> dict:
@@ -252,6 +257,62 @@ def _no_window_kwargs():
 
 
 # --------------------------------------------------------------- yt-dlp dl
+def _probe_height(url: str, opts: dict, client: str = None) -> int:
+    """Extraction-only pass: what video height would this client actually
+    deliver for `opts['format']`? 0 when it can't satisfy the format string
+    at all (blocked client, storyboards only, PO-token wall).
+
+    Costs one metadata round-trip and no media bytes, so it is cheap enough
+    to run on the 403 path before committing to a multi-GB download."""
+    o = dict(opts)
+    o.update({'simulate': True, 'skip_download': True,
+              'progress_hooks': [], 'postprocessors': []})
+    o.pop('merge_output_format', None)
+    if client:
+        o['extractor_args'] = {'youtube': {'player_client': [client]}}
+    try:
+        with yt_dlp.YoutubeDL(o) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception:
+        return 0
+    if not info:
+        return 0
+    streams = info.get('requested_formats') or [info]
+    heights = [f.get('height') for f in streams if f.get('height')]
+    return max(heights) if heights else 0
+
+
+def _retry_after_403(url: str, opts: dict, first_error):
+    """Re-extract with a single player client after an HTTP 403.
+
+    YouTube 403s one client's media URLs (URL expiry, unsolved JS
+    challenge, datacenter flagging) while another client's still work. A
+    plain retry can't help — the URLs come from extraction — so we
+    re-extract to mint fresh ones.
+
+    The catch: a fallback client can "succeed" at a far lower quality.
+    YouTube's SABR-only experiment strips the DASH URLs from one client
+    after another, leaving just itag 18 (360p combined), and *which*
+    clients are affected changes with every yt-dlp release. v1.4.10 hard-
+    coded `android` as the first fallback and silently turned every 4K
+    request into a 360p file. So instead of trusting a ranking, probe what
+    the pooled extraction can reach and refuse any client that falls short
+    — better to surface the original 403 than to hand back a file that
+    quietly ignores the requested resolution."""
+    want = _probe_height(url, opts)
+    for client in _YT_RETRY_CLIENTS:
+        if want and _probe_height(url, opts, client) < want:
+            continue
+        o = dict(opts)
+        o['extractor_args'] = {'youtube': {'player_client': [client]}}
+        try:
+            with yt_dlp.YoutubeDL(o) as ydl:
+                return ydl.extract_info(url, download=True)
+        except yt_dlp.utils.DownloadError:
+            continue
+    raise first_error
+
+
 def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
                   progress_hook=None, merge_format: str = None,
                   remux_format: str = None, info_out: dict = None) -> str:
@@ -276,6 +337,14 @@ def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
         'no_warnings': True,
         'noplaylist': True,
         'format': fmt,
+        # yt-dlp 2026.08 started surfacing YouTube's HLS ladder (itags
+        # 603-614) alongside the progressive DASH one. Its default sort
+        # weighs vcodec above proto, so a VP9 m3u8 stream beat the AVC1
+        # https stream at the same resolution — 1080p went from a 583 MB
+        # single-connection download to an 885 MB fragmented one. Lifting
+        # `proto` to the front of the sort restores https/DASH preference;
+        # everything else keeps yt-dlp's defaults.
+        'format_sort': ['proto'],
         'outtmpl': outtmpl,
         'overwrites': True,
         'continuedl': False,
@@ -291,35 +360,14 @@ def _ydl_download(url: str, *, fmt: str, outtmpl: str, ffmpeg_loc: str = None,
             {'key': 'FFmpegVideoRemuxer', 'preferedformat': remux_format},
         ]
 
-    # YouTube sometimes 403s the media URLs of one player client (URL
-    # expiry, unsolved JS challenge, datacenter flagging) while another
-    # client's URLs still work. A retry alone won't help — the URLs come
-    # from extraction — so re-extract with a single specific client to get
-    # fresh URLs. `None` = the normal multi-client extraction.
-    retry_clients = (None,) + _YT_RETRY_CLIENTS
     info = None
-    first_error = None
-    for client in retry_clients:
-        o = dict(opts)
-        if client:
-            o['extractor_args'] = {'youtube': {'player_client': [client]}}
-        try:
-            with yt_dlp.YoutubeDL(o) as ydl:
-                info = ydl.extract_info(url, download=True)
-            break
-        except yt_dlp.utils.DownloadError as e:
-            if first_error is None:
-                # The first failure is the one worth reporting; a fallback
-                # client that is simply blocked would mask it otherwise.
-                first_error = e
-                if 'HTTP Error 403' not in str(e):
-                    raise
-            if client == retry_clients[-1]:
-                raise first_error
-            # A blocked fallback client reports "Requested format is not
-            # available" / "Only images are available" instead of 403 —
-            # that is a dead client, not a dead download, so move on.
-            continue
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except yt_dlp.utils.DownloadError as e:
+        if 'HTTP Error 403' not in str(e):
+            raise
+        info = _retry_after_403(url, opts, e)
 
     # Most reliable post-merge path is in info['requested_downloads'].
     if info:

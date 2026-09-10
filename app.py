@@ -1,5 +1,6 @@
 """ut_download — 유튜브 다운로더 GUI. Made by Daru."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,9 +51,27 @@ from icons import player_icon, download_icon, folder_icon
 from theme import build_qss
 from icons import ensure_checkbox_icons
 
-__version__ = "1.4.12"
+__version__ = "1.4.13"
 APP_TITLE = f"유튜브 다운로더 by Daru  v{__version__}"
 DEFAULT_DEST = str(Path.home() / "Downloads")
+
+
+def versioned_exe_name(current_path: str, tag: str) -> str:
+    """Path the self-update should install the new build to.
+
+    Release assets carry the version in their filename
+    (`ut_downloader_v1.4.12.exe`), so swapping a new build in under the old
+    name leaves a file advertising a version it no longer contains. Rewrite
+    the first dotted version number in the filename to `tag`. Names without
+    one (`ut_download.exe`) come back unchanged, keeping the plain in-place
+    swap for anyone running a non-versioned build.
+    """
+    folder, base = os.path.split(current_path)
+    stem, ext = os.path.splitext(base)
+    new_stem, count = re.subn(r'\d+(?:\.\d+)+', tag, stem, count=1)
+    if not count or new_stem == stem:
+        return current_path
+    return os.path.join(folder, new_stem + ext)
 
 ICON_RESULTS = QSize(120, 68)   # search-results thumbnail
 ICON_QUEUE   = QSize(80, 45)    # queue thumbnail
@@ -1190,6 +1209,7 @@ class MainWindow(QMainWindow):
 
         # Same directory as the exe → same volume, so the updater's move is
         # a rename, not a copy.
+        self._update_tag = tag
         new_path = sys.executable + '.new'
         self._update_dl_worker = UpdateDownloadWorker(asset_url, new_path,
                                                       asset_size)
@@ -1207,11 +1227,22 @@ class MainWindow(QMainWindow):
 
     def _apply_self_update(self, new_path: str):
         """Hand off to a detached batch script: wait for this process to
-        exit, swap the exe in place, relaunch it, delete itself. A running
-        exe can't be overwritten on Windows, hence the external helper."""
+        exit, install the new exe, relaunch it, delete itself. A running
+        exe can't be overwritten on Windows, hence the external helper.
+
+        When the running exe's filename carries a version, the new build is
+        installed under the *new* version's name and the old file removed,
+        so the filename never lies about what it contains. If the install
+        step fails, the old exe is relaunched — a failed update must not
+        strand the user with no runnable app."""
         target = sys.executable
+        final = versioned_exe_name(target, self._update_tag)
         pid = os.getpid()
         bat = os.path.join(tempfile.gettempdir(), f"ut_updater_{pid}.bat")
+        # Guarded so this can never delete the file `move` just wrote.
+        drop_old = (f'del /f /q "{target}"\n'
+                    if os.path.normcase(final) != os.path.normcase(target)
+                    else '')
         script = (
             "@echo off\n"
             "setlocal enabledelayedexpansion\n"
@@ -1224,8 +1255,14 @@ class MainWindow(QMainWindow):
             "    timeout /t 1 /nobreak >nul\n"
             "    goto wait\n"
             ")\n"
-            f'move /y "{new_path}" "{target}"\n'
+            f'move /y "{new_path}" "{final}"\n'
+            "if errorlevel 1 goto rollback\n"
+            f'{drop_old}'
+            f'start "" "{final}"\n'
+            "goto done\n"
+            ":rollback\n"
             f'start "" "{target}"\n'
+            ":done\n"
             'del "%~f0"\n'
         )
         try:

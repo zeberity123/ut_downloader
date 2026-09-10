@@ -4,6 +4,30 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v1.4.13 — 2026-09-10
+
+### Changed
+- **The self-update now renames the exe to match the version it installs.**
+  Release assets carry the version in their filename again as of v1.4.12
+  (`ut_downloader_v1.4.12.exe`), and the updater swapped the new build in
+  under the *old* name — leaving a file that advertised a version it no
+  longer contained. The updater script now installs to the new version's
+  filename, deletes the old file, and launches the renamed exe. Filenames
+  without a version (`ut_download.exe`) are left alone, so anyone running
+  a non-versioned build keeps the plain in-place swap.
+- **A failed swap no longer strands the user.** If the install step fails
+  (`move` returns non-zero — file locked, disk full, permissions), the
+  script now relaunches the *old* exe instead of exiting silently with the
+  app closed and nothing started.
+
+### Notes
+- The rename takes effect from this version onward: updating v1.4.12 →
+  v1.4.13 still runs v1.4.12's updater, so the first renaming update is
+  v1.4.13 → v1.4.14.
+- If you keep a desktop shortcut or taskbar pin to a versioned exe, the
+  rename will break it — the target filename changes. Pin the
+  non-versioned build, or re-pin after an update.
+
 ## v1.4.12 — 2026-09-10
 
 ### Changed

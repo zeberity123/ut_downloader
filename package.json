@@ -1,0 +1,19 @@
+{
+  "name": "ut-downloader",
+  "productName": "UT Downloader",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Desktop app that searches YouTube and saves videos as MP4 or MP3.",
+  "main": "src-tauri/tauri.conf.json",
+  "author": "zeberity123",
+  "scripts": {
+    "start": "tauri dev --no-dev-server --no-watch",
+    "tauri": "tauri",
+    "test:tauri": "node scripts/test-tauri.cjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/cli": "^2.12.6",
+    "playwright": "1.63.0"
+  }
+}

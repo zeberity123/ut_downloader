@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>UT Downloader</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand"><img src="icon.svg" alt="">UT Downloader</div>
+    <div class="header-actions">
+      <button id="tools-chip" class="text-button tools-chip" type="button" title="Look for a newer yt-dlp" data-i18n-attr="title" hidden></button>
+      <button id="donate" class="text-button donate" type="button" title="Buy the maker a coffee on Ko-fi" data-i18n-attr="title" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.6 2.9 8.7a3.1 3.1 0 0 1 4.400-4.400L8 5l.700-.700a3.100 3.100 0 0 1 4.400 4.400z" fill="currentColor"/></svg><span data-i18n>Support</span></button>
+      <button id="theme" class="icon-button theme-button" type="button" aria-label="Theme" title="Theme: light, dark, 1 or 2" data-i18n-attr="title">
+        <svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></g></svg>
+        <svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.8A5.6 5.6 0 0 1 6.2 2.5a5.6 5.6 0 1 0 7.3 7.3z" fill="currentColor"/></svg>
+        <svg class="one" viewBox="0 0 16 16" aria-hidden="true"><text x="8" y="12" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="700" fill="currentColor">1</text></svg>
+        <svg class="two" viewBox="0 0 16 16" aria-hidden="true"><text x="8" y="12" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="700" fill="currentColor">2</text></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <section class="workspace-layout" aria-label="Download workspace" data-i18n-attr="aria-label">
+      <aside id="queue-rail" class="song-sidebar" hidden>
+        <div class="rail-heading"><h2><span data-i18n>Queue</span> <span id="queue-count">0</span></h2><button id="clear-queue" class="text-button" type="button"></button></div>
+        <div id="queue-list" class="song-list" aria-label="Videos to download" data-i18n-attr="aria-label"></div>
+      </aside>
+      <div id="stage" class="stage ux">
+        <div class="search-row">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.500 4.500"/></svg>
+            <input id="query" type="text" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" aria-label="Search YouTube" placeholder="Search YouTube…" data-i18n-attr="aria-label placeholder" autocomplete="off" spellcheck="false" maxlength="200">
+            <ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" data-i18n-attr="aria-label" hidden></ul>
+          </div>
+          <button id="search" class="search-button" type="button" data-i18n>Search</button>
+        </div>
+        <div id="results-head" class="results-head" hidden>
+          <h2 class="section-label"><span data-i18n>Results</span> <span id="result-count" class="mono">0</span></h2>
+          <span id="checked-count" class="results-checked"></span>
+          <span class="results-actions">
+            <button id="check-all" class="text-button" type="button" data-i18n>Select all</button>
+            <button id="check-none" class="text-button" type="button" data-i18n>Select none</button>
+            <button id="clear-results" class="text-button" type="button" data-i18n>Clear results</button>
+            <button id="add-checked" class="add-checked" type="button" disabled></button>
+          </span>
+        </div>
+        <div id="empty" class="note-panel">
+          <span class="note-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.500 4.500"/></svg></span>
+          <h2 id="empty-title" data-i18n>Search YouTube</h2>
+          <p id="empty-note" data-i18n>Type what you are looking for, or paste a link in the panel on the right. Tick the results you want, or double-click one, and they go to the queue.</p>
+        </div>
+        <div id="searching" class="note-panel" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <p data-i18n>Searching…</p>
+        </div>
+        <div id="results" class="results" aria-label="Search results" data-i18n-attr="aria-label" hidden></div>
+        <div id="player" class="player" data-state="idle">
+          <div class="player-buttons">
+            <button id="prev" class="icon-button round" type="button" aria-label="Previous result" title="Previous result" data-i18n-attr="aria-label title" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.500 6.500v11L9 12zM6.500 6.500v11"/></svg></button>
+            <!-- Play–pause morph, ported from Lucian UX/UI Prompt #007 (MIT) -->
+            <button id="play" class="play" type="button" aria-label="Play" aria-pressed="false" disabled><svg viewBox="0 0 40 40" aria-hidden="true"><polygon class="l"/><polygon class="r"/></svg><span class="play-spin" aria-hidden="true"></span></button>
+            <button id="next" class="icon-button round" type="button" aria-label="Next result" title="Next result" data-i18n-attr="aria-label title" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500v11L15 12zM17.500 6.500v11"/></svg></button>
+          </div>
+          <div class="player-main">
+            <div id="now-playing" class="now-playing"></div>
+            <div class="transport">
+              <output id="current-time">0:00</output>
+              <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position" data-i18n-attr="aria-label" disabled>
+              <output id="duration">0:00</output>
+            </div>
+          </div>
+          <!-- Switch, ported from Lucian UX/UI Prompt #433 (MIT) -->
+          <button id="autoplay" class="switch-row chip mini" type="button" role="switch" aria-checked="false" title="When a preview ends, play the next result" data-i18n-attr="title"><span class="switch-text"><b data-i18n>Autoplay</b></span><span class="switch" aria-hidden="true"></span></button>
+          <label class="volume" title="Volume" data-i18n-attr="title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4zM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/></svg><input type="range" id="volume" min="0" max="1" step="0.01" value="0.75" aria-label="Volume" data-i18n-attr="aria-label"></label>
+        </div>
+      </div>
+      <aside class="sidebar ux">
+        <div class="sidebar-scroll">
+          <section class="control-section">
+            <p class="section-label" data-i18n>Link</p>
+            <label class="sr-only" for="link" data-i18n>YouTube link</label>
+            <div class="button-row"><input id="link" type="text" placeholder="Paste a YouTube link…" data-i18n-attr="placeholder" autocomplete="off" spellcheck="false"><button id="add-link" class="fixed" type="button" data-i18n>Add</button></div>
+            <p class="help" data-i18n>A video link adds that video; a playlist link adds every video in it.</p>
+          </section>
+          <section class="control-section">
+            <p class="section-label" data-i18n>Format</p>
+            <!-- Segmented control, ported from Lucian UX/UI Prompt #416 (MIT) -->
+            <div id="mode" class="segmented" role="radiogroup" aria-label="Format" data-i18n-attr="aria-label" data-value="video">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" role="radio" data-value="video" aria-checked="true"><span data-i18n>Video</span><small>MP4</small></button>
+              <button type="button" role="radio" data-value="audio" aria-checked="false" tabindex="-1"><span data-i18n>Audio</span><small>MP3 · 192 kbps</small></button>
+              <button type="button" role="radio" data-value="video-only" aria-checked="false" tabindex="-1"><span data-i18n>Video only</span><small data-i18n>no sound</small></button>
+            </div>
+            <p class="section-label spaced" data-i18n>Quality</p>
+            <label class="sr-only" for="resolution" data-i18n>Quality</label>
+            <div class="select">
+              <select id="resolution">
+                <option value="best" data-i18n>Best available</option>
+                <option value="2160">2160p · 4K</option>
+                <option value="1440">1440p</option>
+                <option value="1080">1080p</option>
+                <option value="720">720p</option>
+                <option value="480">480p</option>
+                <option value="360">360p</option>
+                <option value="240">240p</option>
+                <option value="lowest" data-i18n>Smallest file</option>
+              </select>
+            </div>
+            <p id="quality-help" class="help" data-i18n>A video that has no picture this large is saved at the largest it has.</p>
+          </section>
+          <section class="control-section">
+            <p class="section-label" data-i18n>Save to</p>
+            <label class="sr-only" for="output" data-i18n>Folder to save to</label>
+            <div class="button-row"><input id="output" type="text" spellcheck="false"><button id="choose-folder" class="fixed" type="button" data-i18n>Change</button></div>
+            <button id="open-folder" class="ghost full" type="button"><span data-i18n>Open folder</span> <span aria-hidden="true">↗</span></button>
+          </section>
+          <section class="control-section">
+            <p class="section-label" data-i18n>File names</p>
+            <label class="sr-only" for="prefix" data-i18n>Text in front of every file name</label>
+            <input id="prefix" type="text" placeholder="Text in front of every name (optional)" data-i18n-attr="placeholder" autocomplete="off" spellcheck="false" maxlength="80">
+            <p class="help" data-i18n>Files are named after the video title. To name one yourself, double-click it in the queue.</p>
+          </section>
+          <section class="control-section">
+            <p class="section-label" data-i18n>Language</p>
+            <div id="language" class="segmented compact" role="radiogroup" aria-label="Language" data-i18n-attr="aria-label" data-value="auto">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" role="radio" data-value="auto" aria-checked="true" data-i18n>Auto</button>
+              <button type="button" role="radio" data-value="en" aria-checked="false" tabindex="-1" lang="en">English</button>
+              <button type="button" role="radio" data-value="ja" aria-checked="false" tabindex="-1" lang="ja">日本語</button>
+              <button type="button" role="radio" data-value="ko" aria-checked="false" tabindex="-1" lang="ko">한국어</button>
+              <button type="button" role="radio" data-value="zh" aria-checked="false" tabindex="-1" lang="zh-CN">中文</button>
+            </div>
+            <p class="help" data-i18n>Follows the Windows display language when set to Auto.</p>
+          </section>
+        </div>
+        <div class="sidebar-footer"><button id="download" class="primary full" type="button"><span id="download-label" data-i18n>Download</span><span class="arrow" aria-hidden="true">↓</span></button></div>
+      </aside>
+    </section>
+  </main>
+  <footer class="status-bar">
+    <span id="status-dot" class="status-dot"></span><span id="status" role="status" data-i18n>Starting…</span>
+    <!-- Progress bar, ported from Lucian UX/UI Prompt #083 (MIT) -->
+    <div id="progress-track" class="ptrack small" role="progressbar" aria-label="Progress" data-i18n-attr="aria-label" aria-valuemin="0" aria-valuemax="100" hidden><span class="seg a" aria-hidden="true"></span><span class="seg b" aria-hidden="true"></span><span class="fill" aria-hidden="true"></span></div>
+    <span id="progress-count" class="mono" hidden></span>
+    <button id="cancel" class="text-button" type="button" data-i18n hidden>Cancel</button>
+    <span class="local-label">by Daru<span id="version"></span></span>
+  </footer>
+  <!-- Toast, ported from Lucian UX/UI Prompt #435 (MIT) -->
+  <section id="toasts" class="toasts ux" aria-label="Notifications" data-i18n-attr="aria-label">
+    <div id="error" class="toast error" role="alert" hidden>
+      <span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v6M12 16.5v.5"/></svg></span>
+      <span id="error-text" class="toast-text"></span>
+      <button id="dismiss-error" class="toast-x" type="button" aria-label="Dismiss" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="update" class="toast ok update-toast" role="status" hidden>
+      <span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v11M7 11.5l5 5 5-5"/></svg></span>
+      <span id="update-text" class="toast-text"></span>
+      <button id="update-go" class="toast-go" type="button"></button>
+      <button id="dismiss-update" class="toast-x" type="button" aria-label="Dismiss" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="notice" class="toast ok" role="status" hidden>
+      <span class="toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span>
+      <span id="notice-text" class="toast-text"></span>
+      <button id="dismiss-notice" class="toast-x" type="button" aria-label="Dismiss" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <span class="toast-bar" aria-hidden="true"><i></i></span>
+    </div>
+  </section>
+</body>
+</html>

@@ -24,3 +24,12 @@ Thumbs.db
 # Bundled / built binaries — keep the repo source-only
 *.exe
 release_assets/
+
+# node
+node_modules/
+diagnostics/
+
+# tauri
+src-tauri/target/
+src-tauri/gen/
+src-tauri/permissions/

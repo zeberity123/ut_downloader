@@ -1,0 +1,30 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The app's own pages may search, preview and download through the shell, read and save preferences, open the folder dialog, and install the download tools and updates.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-app-info",
+    "allow-get-preferences",
+    "allow-set-preferences",
+    "allow-choose-folder",
+    "allow-open-folder",
+    "allow-open-video",
+    "allow-open-release-page",
+    "allow-open-donate",
+    "allow-tools-status",
+    "allow-install-tools",
+    "allow-cancel-tools-install",
+    "allow-update-tools",
+    "allow-search",
+    "allow-suggest",
+    "allow-video-info",
+    "allow-preview",
+    "allow-start-download",
+    "allow-cancel-download",
+    "allow-check-update",
+    "allow-pending-update",
+    "allow-install-update"
+  ]
+}

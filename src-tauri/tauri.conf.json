@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "UT Downloader",
+  "version": "2.0.0",
+  "identifier": "dev.zeberity123.ut-downloader",
+  "build": {
+    "frontendDist": "../web"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' asset: http://asset.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "zeberity123",
+    "shortDescription": "Search YouTube and save videos as MP4 or MP3",
+    "longDescription": "Searches YouTube, previews the sound, and saves videos as MP4 or MP3. The download tools (yt-dlp, ffmpeg and QuickJS) are fetched on first start.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsi",
+        "languages": [
+          "English",
+          "Korean",
+          "Japanese",
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": false
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI3REY5MjZCNUZCN0VCMDMKUldRRDY3ZGZhNUxmdDJDVmdVeS9HeDNsbkpiMVZRZTNIVnYwL3dXd01FbVdlV1YwUm9GVjkwQjkK",
+      "endpoints": [
+        "https://github.com/zeberity123/ut_downloader/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

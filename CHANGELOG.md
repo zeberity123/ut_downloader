@@ -4,6 +4,66 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v2.0.0 — 2026-11-30
+
+The app rewritten in Rust (Tauri 2), with the interface of
+[UT Stems](https://github.com/zeberity123/ut_2_stems). Everything v1.4.13 did is
+still there; the Python sources moved to `legacy/` for reference.
+
+### Changed
+- **Rust instead of Python.** The window is Tauri 2 on the WebView2 that
+  comes with Windows; the installer is about 4 MB instead of a 46 MB
+  PyInstaller exe. yt-dlp is no longer baked into the app: the official
+  `yt-dlp_win.zip` is fetched on first start, together with ffmpeg and
+  QuickJS, and run as a program.
+- **yt-dlp updates itself.** v1.4.10 to v1.4.12 were all releases whose
+  point was a newer yt-dlp or a reaction to one. The app now looks for a
+  newer yt-dlp on every start, verifies it against the release's
+  `SHA2-256SUMS` and swaps it in; the version in use is shown in the header.
+- **A JavaScript runtime is included.** yt-dlp needs one for YouTube's
+  player challenges; QuickJS-ng ships with the tools, so the full format
+  ladder is available on a PC with no Deno or Node.
+- **New interface**: three columns (queue, search and results, settings),
+  four themes (light, dark, Theme 1, Theme 2) and four languages (English,
+  Japanese, Korean, Chinese). 저장형식 is one three-way choice (Video,
+  Audio, Video only) instead of two checkboxes. The log box is gone: each
+  queue row shows what is happening to it, and a failed row keeps its reason.
+- **Preview without converting.** The player plays Opus and AAC as they
+  come, so the preview no longer waits for an MP3 transcode, and it asks
+  for a small stream so a long mix starts sooner.
+- **Search**: twenty results per page instead of ten plus five (one
+  request to YouTube either way), and the suggestion list can be walked
+  with the arrow keys.
+- **Signed auto-update.** The installed app updates through Tauri's
+  updater: the installer is verified against a signature before it runs.
+  The swap-by-batch-file of v1.4.11 is gone.
+
+### Added
+- **Playlist and channel links**: pasting one adds every video in it (up
+  to 200).
+- **Cancel** for a running batch; the unfinished video goes back to the
+  queue and no partial file is left.
+- A finished queue stays on screen with what happened to each video;
+  pressing Download again takes only what is new or failed.
+- Live streams are marked and cannot be queued (they used to download
+  without end).
+- A **Support** button for a Ko-fi page, hidden until a link is set.
+- Preferences are remembered: folder, format, quality, prefix, theme,
+  language, volume, autoplay.
+
+### Kept, on purpose
+- The format strings, the player-client list, `-S proto`, and the 403
+  retry that probes each fallback client before trusting it (v1.4.3 to
+  v1.4.12) are ported unchanged; see `src-tauri/src/download.rs`.
+- MP3 at 192 kbps with the 40 / 60 split of the progress bar between
+  download and encoding; ` (2)` suffixes instead of overwriting; the
+  warning when the picture is smaller than asked for.
+
+### Notes
+- v1.4 copies update themselves by downloading the first `.exe` asset of
+  the latest release. With the portable exe uploaded first they should
+  swap themselves for v2; this has not been tried against a real release.
+
 ## v1.4.13 — 2026-09-10
 
 ### Changed

@@ -18,7 +18,9 @@ function clock(seconds) {
   const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60);
   return hours ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
 }
-const thumbnail = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+// X and Instagram posts bring their own picture; a YouTube one is found from the id.
+const thumbnail = video => video.thumbnail || `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`;
+const siteName = id => id.startsWith('x.') ? 'X' : id.startsWith('ig.') ? 'Instagram' : 'YouTube';
 const wasCancelled = error => /^Cancelled/.test(errorText(error));
 
 const PAGE = 20;           // results per request: what YouTube answers in one go
@@ -172,7 +174,7 @@ function resultRow(video, index) {
   image.loading = 'lazy';
   image.decoding = 'async';
   image.addEventListener('error', () => image.remove());
-  image.src = thumbnail(video.id);
+  image.src = thumbnail(video);
   shot.append(image);
   if (video.live) shot.append(el('span', 'dur live', t('LIVE')));
   else if (video.duration) shot.append(el('span', 'dur', clock(video.duration)));
@@ -181,7 +183,7 @@ function resultRow(video, index) {
   text.title = video.title;
   const actions = el('div', 'result-actions');
   const preview = iconButton('preview', '');
-  const open = iconButton('open', t('Open on YouTube'));
+  const open = iconButton('open', t(`Open on ${siteName(video.id)}`));
   open.innerHTML = ICON.open;
   const add = iconButton('add', '');
   actions.append(preview, open, add);
@@ -432,7 +434,7 @@ function addToQueue(videos) {
       if (existing.status !== 'done') continue;
       Object.assign(existing, {status: 'waiting', progress: 0, phase: '', error: '', note: null, cancelled: false});
     } else {
-      queue.push({id: video.id, title: video.title, author: video.author, duration: video.duration, customName: '',
+      queue.push({id: video.id, title: video.title, author: video.author, duration: video.duration, thumbnail: video.thumbnail, customName: '',
         status: 'waiting', progress: 0, phase: '', error: '', note: null, cancelled: false});
     }
     checked.delete(video.id);
@@ -513,7 +515,7 @@ function renderQueue() {
       const image = new Image();
       image.alt = '';
       image.addEventListener('error', () => image.remove());
-      image.src = thumbnail(item.id);
+      image.src = thumbnail(item);
       shot.append(image);
       const text = el('span', 'q-text');
       const title = el('span', 'song-title');

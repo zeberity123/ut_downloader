@@ -179,12 +179,32 @@ pub fn video_only_format(resolution: &str) -> String {
     format!("bestvideo[ext=mp4]{h}/bestvideo{h}/best[ext=mp4]{h}/best{h}/best")
 }
 
+// X and Instagram publish a few sizes of one video, often in portrait. A `[height<=1080]` filter
+// would turn a 1080 × 1920 reel into 540 × 960, so the size is asked for through the sort
+// instead: `res` is the smaller side, and `res:1080` prefers the largest at or under 1080.
+pub fn site_merged_format(resolution: &str) -> String {
+    if resolution == "lowest" { merged_format(resolution) } else { "bestvideo+bestaudio/best".into() }
+}
+
+pub fn site_video_only_format(resolution: &str) -> String {
+    if resolution == "lowest" { video_only_format(resolution) } else { "bestvideo/best".into() }
+}
+
+pub fn site_sort(resolution: &str) -> String {
+    match resolution.parse::<u32>() { Ok(height) => format!("proto,res:{height}"), Err(_) => "proto".into() }
+}
+
 // ---------------------------------------------------------------- one yt-dlp download
 struct Fetch<'a> {
     tools: &'a Tools,
     cancel: &'a Arc<AtomicBool>,
-    id: &'a str,
+    /// What reaches the video: `--` and its link, with what picks it out of a post.
+    target: &'a [String],
+    /// Whether YouTube's player clients apply.
+    youtube: bool,
     format: &'a str,
+    /// The format sort, `-S`.
+    sort: &'a str,
     dir: &'a Path,
     /// The temporary file name without its extension.
     stem: &'a str,
@@ -195,6 +215,7 @@ struct Fetch<'a> {
 struct Fetched {
     path: PathBuf,
     height: u32,
+    width: u32,
     duration: f64,
 }
 
@@ -235,21 +256,27 @@ fn ytdlp_download(job: &Fetch, client: Option<&str>) -> Command {
         // yt-dlp ranks the codec above the protocol, so a VP9 stream over HLS used to beat the
         // H.264 one over https at the same height: a 583 MB download became 885 MB in fragments.
         // Putting the protocol first restores plain https; the rest keeps yt-dlp's order.
-        "-S", "proto", "-f", job.format]);
-    command.arg("--extractor-args").arg(match client { Some(client) => format!("youtube:player_client={client}"), None => PLAYER_CLIENTS.into() });
+        "-S", job.sort, "-f", job.format]);
+    player_clients(&mut command, job, client);
     command.args(job.container);
     command.args(["--progress-template", "download:UTDL-P %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(info.format_id)s",
-        "--print", "before_dl:UTDL-INFO %(.{duration,height})j",
+        "--print", "before_dl:UTDL-INFO %(.{duration,height,width})j",
         "--print", "before_dl:UTDL-SIZES %(requested_formats.:.{filesize,filesize_approx})j",
-        "--print", "after_move:UTDL-DONE %(.{filepath,height})j", "-o"]);
+        "--print", "after_move:UTDL-DONE %(.{filepath,height,width})j", "-o"]);
     command.arg(format!("{}.%(ext)s", ytdlp::escape_template(&job.dir.join(job.stem).to_string_lossy())));
-    command.arg("--").arg(ytdlp::watch_url(job.id));
+    command.args(job.target);
     command
+}
+
+fn player_clients(command: &mut Command, job: &Fetch, client: Option<&str>) {
+    if !job.youtube { return; }
+    command.arg("--extractor-args").arg(match client { Some(client) => format!("youtube:player_client={client}"), None => PLAYER_CLIENTS.into() });
 }
 
 fn fetch(job: &Fetch, client: Option<&str>, on_progress: &mut dyn FnMut(f64)) -> Result<Fetched, Failure> {
     let mut meter = Meter::default();
-    let (mut saved, mut height, mut duration) = (None::<PathBuf>, 0u32, 0f64);
+    let (mut saved, mut height, mut width, mut duration) = (None::<PathBuf>, 0u32, 0u32, 0f64);
+    let dimension = |value: &serde_json::Value, key: &str| value.get(key).and_then(|v| v.as_u64()).map(|n| n as u32);
     let number = |text: &str| text.parse::<f64>().unwrap_or(0.0);
     let outcome = ytdlp::run(ytdlp_download(job, client), job.cancel, |line| {
         if let Some(rest) = line.strip_prefix("UTDL-P ") {
@@ -263,7 +290,8 @@ fn fetch(job: &Fetch, client: Option<&str>, on_progress: &mut dyn FnMut(f64)) ->
         } else if let Some(rest) = line.strip_prefix("UTDL-INFO ") {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(rest) {
                 duration = value.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                height = dimension(&value, "height").unwrap_or(0);
+                width = dimension(&value, "width").unwrap_or(0);
             }
         } else if let Some(rest) = line.strip_prefix("UTDL-SIZES ") {
             if let Ok(serde_json::Value::Array(list)) = serde_json::from_str(rest) {
@@ -274,7 +302,8 @@ fn fetch(job: &Fetch, client: Option<&str>, on_progress: &mut dyn FnMut(f64)) ->
         } else if let Some(rest) = line.strip_prefix("UTDL-DONE ") {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(rest) {
                 saved = value.get("filepath").and_then(|v| v.as_str()).map(PathBuf::from);
-                if let Some(got) = value.get("height").and_then(|v| v.as_u64()) { height = got as u32; }
+                if let Some(got) = dimension(&value, "height") { height = got; }
+                if let Some(got) = dimension(&value, "width") { width = got; }
             }
         }
     }).map_err(Failure::plain)?;
@@ -283,7 +312,7 @@ fn fetch(job: &Fetch, client: Option<&str>, on_progress: &mut dyn FnMut(f64)) ->
         return Err(Failure::Cancelled);
     }
     match saved.filter(|path| path.is_file()) {
-        Some(path) => Ok(Fetched { path, height, duration }),
+        Some(path) => Ok(Fetched { path, height, width, duration }),
         None => {
             ytdlp::remove_leftovers(job.dir, job.stem);
             Err(if outcome.success {
@@ -300,8 +329,8 @@ fn fetch(job: &Fetch, client: Option<&str>, on_progress: &mut dyn FnMut(f64)) ->
 fn probe_height(job: &Fetch, client: Option<&str>) -> u32 {
     let mut command = ytdlp::command(job.tools);
     command.args(["--simulate", "--socket-timeout", "15", "-S", "proto", "-f", job.format, "--print", "%(height|0)s"]);
-    command.arg("--extractor-args").arg(match client { Some(client) => format!("youtube:player_client={client}"), None => PLAYER_CLIENTS.into() });
-    command.arg("--").arg(ytdlp::watch_url(job.id));
+    player_clients(&mut command, job, client);
+    command.args(job.target);
     let mut height = 0;
     let _ = ytdlp::run(command, job.cancel, |line| { if let Ok(value) = line.trim().parse::<u32>() { height = value; } });
     height
@@ -359,7 +388,8 @@ struct Batch<'a> {
 
 fn download_item(batch: &Batch, item: &Item, number: usize) -> Result<PathBuf, Failure> {
     let (app, tools, options, cancel) = (batch.app, batch.tools, batch.options, batch.cancel);
-    if !ytdlp::is_video_id(&item.id) { return Err(Failure::plain("This is not a YouTube video.")); }
+    let target = ytdlp::media_args(&item.id).ok_or_else(|| Failure::plain("This is not a video the app can open."))?;
+    let youtube = ytdlp::is_youtube_id(&item.id);
     let dir = PathBuf::from(options.dest.trim());
     fs::create_dir_all(&dir).map_err(|e| Failure::plain(format!("Cannot write to {}: {e}", dir.display())))?;
     let base = output_basename(item, options);
@@ -380,17 +410,20 @@ fn download_item(batch: &Batch, item: &Item, number: usize) -> Result<PathBuf, F
     let audio = options.mode == "audio";
     let (format, container, share): (String, &[&str], f64) = match options.mode.as_str() {
         "audio" => (AUDIO_FORMAT.into(), &[], MP3_DOWNLOAD_SHARE),
-        "video-only" => (video_only_format(&options.resolution), &["--remux-video", "mp4"], 1.0),
+        "video-only" if youtube => (video_only_format(&options.resolution), &["--remux-video", "mp4"], 1.0),
+        "video-only" => (site_video_only_format(&options.resolution), &["--remux-video", "mp4"], 1.0),
         // A locked video may come as one combined stream; that is put into an .mp4 as well.
-        _ => (merged_format(&options.resolution), &["--merge-output-format", "mp4", "--remux-video", "mp4"], VIDEO_DOWNLOAD_SHARE),
+        _ if youtube => (merged_format(&options.resolution), &["--merge-output-format", "mp4", "--remux-video", "mp4"], VIDEO_DOWNLOAD_SHARE),
+        _ => (site_merged_format(&options.resolution), &["--merge-output-format", "mp4", "--remux-video", "mp4"], VIDEO_DOWNLOAD_SHARE),
     };
-    let job = Fetch { tools, cancel, id: &item.id, format: &format, dir: &dir, stem: &stem, container };
+    let sort = if youtube || audio { "proto".to_string() } else { site_sort(&options.resolution) };
+    let job = Fetch { tools, cancel, target: &target, youtube, format: &format, sort: &sort, dir: &dir, stem: &stem, container };
     let mut on_download = |fraction: f64| {
         let merging = fraction >= 1.0 && share < 1.0 && !audio;
         report(fraction * share, if merging { "merge" } else { "download" });
     };
     let fetched = match fetch(&job, None, &mut on_download) {
-        Err(first @ Failure::Error { forbidden: true, .. }) => {
+        Err(first @ Failure::Error { forbidden: true, .. }) if youtube => {
             emit(app, Event::Progress { id: &item.id, fraction: 0.0, phase: "retry" });
             retry_after_403(&job, first, &mut on_download)?
         }
@@ -414,10 +447,13 @@ fn download_item(batch: &Batch, item: &Item, number: usize) -> Result<PathBuf, F
     }
 
     // A smaller picture than asked for is said out loud instead of leaving an unexplained small
-    // file: YouTube can block every client that publishes the full ladder.
+    // file: YouTube can block every client that publishes the full ladder. (On X and Instagram a
+    // small video is simply small, so "best" is not questioned there, and a portrait video is
+    // measured by its width, as 1080p means a 1080 × 1920 reel.)
     let want = options.height().unwrap_or(0);
-    if fetched.height > 0 && ((want > 0 && fetched.height < want) || (options.resolution == "best" && fetched.height <= 360)) {
-        emit(app, Event::Downgraded { id: &item.id, want, got: fetched.height });
+    let got = if youtube || fetched.width == 0 { fetched.height } else { fetched.height.min(fetched.width) };
+    if got > 0 && ((want > 0 && got < want) || (youtube && options.resolution == "best" && got <= 360)) {
+        emit(app, Event::Downgraded { id: &item.id, want, got });
     }
     let name = if options.mode == "video-only" { sanitize_filename(&format!("{base}{}", options.suffix)) } else { base };
     let extension = fetched.path.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();

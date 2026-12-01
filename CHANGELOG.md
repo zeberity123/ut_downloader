@@ -4,6 +4,19 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v2.1.0 — 2026-12-01
+
+### Added
+- **Videos from X (Twitter).** A link to a post on x.com or twitter.com
+  adds every video in the post to the queue, with its thumbnail; it
+  downloads as MP4, MP3 or video only and can be previewed like a YouTube
+  video.
+- **Videos from Instagram.** Reels and posts (`/reel/…`, `/p/…`) work the
+  same way, without signing in. The caption names the file instead of
+  Instagram's "Video by …". Quality is measured on the short side, so
+  1080p gives a 1080 × 1920 reel rather than 540 × 960; the highest
+  quality Instagram offers is VP9.
+
 ## v2.0.0 — 2026-11-30
 
 The app rewritten in Rust (Tauri 2), with the interface of

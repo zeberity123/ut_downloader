@@ -10,7 +10,8 @@ Search YouTube, listen before you download, and save videos as MP4 or MP3. A sma
 - **Listen first**: ▶ on a result plays its sound in the bar at the bottom, with previous, next,
   seek, volume and autoplay.
 - **Queue**: tick results and add them, double-click one, or paste a link. A playlist or channel
-  link adds every video in it (up to 200). Double-click a queued video to give its file another name.
+  link adds every video in it (up to 200); so does a link to a post on X (Twitter) or Instagram.
+  Double-click a queued video to give its file another name.
 - **Formats**
   - *Video*: MP4 with sound, at the quality you choose, from 240p to 2160p (4K), or the best there is.
   - *Audio*: MP3 at 192 kbps, encoded from the best sound stream YouTube has.
@@ -65,7 +66,7 @@ against the `.sha256` next to the archive). Uninstalling the app removes them.
 The interface is the one from [UT Stems](https://github.com/zeberity123/ut_2_stems) and keeps its
 rule: it is monochrome, and colour belongs to the content, here the thumbnails. The page never
 touches the network or the disk itself; every search, preview and download is a command of the
-Rust shell, which only accepts YouTube links and video ids.
+Rust shell, which only accepts YouTube, X and Instagram links and video ids.
 
 How the downloads are chosen (which player clients are asked, what happens after an HTTP 403, why
 1440p and 4K are picked by resolution first) is carried over from the Python version and explained

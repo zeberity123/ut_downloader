@@ -252,11 +252,11 @@ fn open_folder(app: AppHandle, path: String) -> Result<(), String> {
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Opens a video on YouTube in the browser. Only a video id is taken, never a whole link.
+/// Opens a video on YouTube (or its post on X) in the browser. Only a video id is taken, never a whole link.
 #[tauri::command]
 fn open_video(app: AppHandle, id: String) -> Result<(), String> {
-    if !ytdlp::is_video_id(&id) { return Err("This is not a YouTube video.".into()); }
-    app.opener().open_url(ytdlp::watch_url(&id), None::<&str>).map_err(|e| e.to_string())
+    let url = ytdlp::page_url(&id).ok_or("This is not a video the app can open.")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -350,10 +350,10 @@ async fn suggest(query: String) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || ytdlp::suggest(&query)).await.unwrap_or_default()
 }
 
-/// The video behind a pasted link, or the videos of a playlist link.
+/// The video behind a pasted link, the videos of a playlist link, or those of a post on X or Instagram.
 #[tauri::command]
 async fn video_info(app: AppHandle, url: String) -> Result<Vec<ytdlp::Video>, String> {
-    if !ytdlp::is_youtube_url(&url) { return Err("Paste a YouTube link.".into()); }
+    if !ytdlp::is_supported_url(&url) { return Err("Paste a YouTube, X or Instagram link.".into()); }
     let cancel = Arc::new(AtomicBool::new(false));
     with_tools(&app, move |tools| ytdlp::info(&tools, &url, &cancel)).await
 }
@@ -365,7 +365,7 @@ fn preview_dir(app: &AppHandle) -> Option<PathBuf> {
 /// The sound of a video as a file the page can play. Asking for another one stops this download.
 #[tauri::command]
 async fn preview(app: AppHandle, id: String) -> Result<String, String> {
-    if !ytdlp::is_video_id(&id) { return Err("This is not a YouTube video.".into()); }
+    if !ytdlp::is_known_id(&id) { return Err("This is not a video the app can open.".into()); }
     let dir = preview_dir(&app).ok_or("Cannot tell where the app keeps its data.")?;
     let cancel = replace(&app.state::<Shell>().preview);
     with_tools(&app, move |tools| ytdlp::preview(&tools, &dir, &id, &cancel)).await.map(|path| path.to_string_lossy().into_owned())

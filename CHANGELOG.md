@@ -4,6 +4,12 @@ All notable changes to **ut_download (유튜브 다운로더 by Daru)** are reco
 This project follows a loose form of [Keep a Changelog][keep-a-changelog]; date
 format is `YYYY-MM-DD`.
 
+## v2.1.1 — 2026-12-02
+
+### Added
+- **Support button.** The ♥ Support button in the header opens the Ko-fi
+  page, [ko-fi.com/daru39](https://ko-fi.com/daru39).
+
 ## v2.1.0 — 2026-12-01
 
 ### Added

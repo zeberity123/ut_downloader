@@ -126,9 +126,8 @@ has not been tried against a real release yet.
 
 ## Donations
 
-The header has a **Support** button that opens a Ko-fi page. It stays hidden until the link is
-set: put it in `DONATE_URL` in `src-tauri/src/lib.rs` (for example `https://ko-fi.com/yourname`)
-and release a new version.
+The header has a **Support** button that opens [ko-fi.com/daru39](https://ko-fi.com/daru39). The
+link is `DONATE_URL` in `src-tauri/src/lib.rs`; with it empty, the button stays hidden.
 
 ## The Python version
 

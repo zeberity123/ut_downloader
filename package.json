@@ -1,7 +1,7 @@
 {
   "name": "ut-downloader",
   "productName": "UT Downloader",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Desktop app that searches YouTube and saves videos as MP4 or MP3.",
   "main": "src-tauri/tauri.conf.json",

@@ -25,7 +25,7 @@ use tauri_plugin_updater::UpdaterExt;
 const RELEASES_URL: &str = "https://github.com/zeberity123/ut_downloader/releases/latest";
 /// The Ko-fi page. While this is empty the Support button stays hidden; put the link here
 /// (for example `https://ko-fi.com/yourname`) and it appears in the header.
-const DONATE_URL: &str = "";
+const DONATE_URL: &str = "https://ko-fi.com/daru39";
 const TOOLS_MISSING: &str = "The download tools are missing. Start UT Downloader again to set them up.";
 
 /// What the shell keeps while it runs.

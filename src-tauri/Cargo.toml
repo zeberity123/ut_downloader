@@ -1,6 +1,6 @@
 [package]
 name = "ut-downloader"
-version = "2.1.0"
+version = "2.1.1"
 description = "Search YouTube and save videos as MP4 or MP3"
 authors = ["zeberity123"]
 edition = "2021"
